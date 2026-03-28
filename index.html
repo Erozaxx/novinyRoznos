@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Noviny">
+<meta name="theme-color" content="#1a3a5c">
+<title>Rozvoz novin – Štěnovice</title>
+<link rel="manifest" href="data:application/json,{
+  %22name%22:%22Rozvoz%20novin%20%E2%80%93%20%C5%A0t%C4%9Bnovice%22,
+  %22short_name%22:%22Noviny%22,
+  %22start_url%22:%22.%22,
+  %22display%22:%22standalone%22,
+  %22background_color%22:%22%23f5f0e8%22,
+  %22theme_color%22:%22%231a3a5c%22,
+  %22orientation%22:%22portrait%22,
+  %22icons%22:[{%22src%22:%22data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20512%20512'%3E%3Crect%20width='512'%20height='512'%20rx='80'%20fill='%231a3a5c'/%3E%3Ctext%20x='256'%20y='340'%20text-anchor='middle'%20font-size='300'%3E%F0%9F%93%B0%3C/text%3E%3C/svg%3E%22,%22sizes%22:%22512x512%22,%22type%22:%22image/svg+xml%22}]
+}">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Barlow+Condensed:wght@400;600;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+  :root {
+    --ink: #0d0d0d; --paper: #f5f0e8; --accent: #e63329;
+    --accent2: #1a3a5c; --muted: #8a8070;
+    --done-bg: #d4edda; --done-text: #4a7c59; --stripe: rgba(0,0,0,0.03);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { font-family: 'Barlow Condensed', sans-serif; background: var(--paper); color: var(--ink); min-height: 100vh; display: flex; flex-direction: column; overflow-x: hidden; }
+
+  /* STICKY BAR */
+  #sticky-bar { position: sticky; top: 0; z-index: 1000; background: var(--ink); box-shadow: 0 4px 20px rgba(0,0,0,0.35); }
+  #topbar-label { display: flex; align-items: center; justify-content: space-between; padding: 5px 14px 4px; background: var(--accent2); font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: #9bb8d4; font-family: 'Space Mono', monospace; }
+  #progress-bar-wrap { height: 3px; background: rgba(255,255,255,0.1); }
+  #progress-bar-fill { height: 3px; background: var(--accent); transition: width 0.4s ease; width: 0%; }
+  #next-stop-card { padding: 9px 14px 10px; display: flex; align-items: center; gap: 12px; }
+  #stop-icon { width: 42px; height: 42px; border-radius: 50%; background: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 19px; flex-shrink: 0; }
+  #next-info { flex: 1; min-width: 0; }
+  #next-house { font-size: 30px; font-weight: 900; line-height: 1; color: var(--accent); letter-spacing: -1px; font-family: 'Space Mono', monospace; }
+  #next-street { font-size: 16px; font-weight: 700; color: #fff; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #next-smycka { font-size: 10px; color: #666; margin-top: 1px; letter-spacing: 1px; font-family: 'Space Mono', monospace; }
+  #check-btn { width: 58px; height: 58px; border-radius: 50%; border: none; background: var(--accent); color: white; font-size: 28px; cursor: pointer; flex-shrink: 0; display: flex; align-items: center; justify-content: center; transition: transform 0.1s, background 0.2s; box-shadow: 0 0 0 3px rgba(230,51,41,0.3); }
+  #check-btn:active { transform: scale(0.90); }
+  #check-btn.done-all { background: #4a7c59; box-shadow: 0 0 0 3px rgba(74,124,89,0.3); }
+
+  /* MAP */
+  #map-container { position: relative; flex-shrink: 0; }
+  #map { height: 240px; width: 100%; z-index: 1; transition: height 0.3s; }
+  #map-container.collapsed #map { height: 0; overflow: hidden; }
+  #map-toggle { position: absolute; bottom: 8px; right: 8px; z-index: 999; background: var(--ink); color: var(--paper); border: none; padding: 5px 10px; font-family: 'Space Mono', monospace; font-size: 10px; cursor: pointer; border-radius: 3px; letter-spacing: 1px; }
+  #map-container.collapsed #map-toggle { bottom: -28px; }
+  #locate-btn {
+    position: absolute; bottom: 8px; left: 8px; z-index: 999;
+    width: 36px; height: 36px; border-radius: 50%;
+    background: white; border: 2px solid rgba(0,0,0,0.2);
+    font-size: 18px; cursor: pointer; display: flex;
+    align-items: center; justify-content: center;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+    transition: background 0.2s;
+  }
+  #locate-btn:active { background: #eee; }
+  #locate-btn.tracking { background: #e8f4fd; border-color: #1a6eb5; animation: pulse-ring 1.5s infinite; }
+  @keyframes pulse-ring {
+    0%   { box-shadow: 0 0 0 0 rgba(26,110,181,0.4); }
+    70%  { box-shadow: 0 0 0 10px rgba(26,110,181,0); }
+    100% { box-shadow: 0 0 0 0 rgba(26,110,181,0); }
+  }
+  #map-container.collapsed #locate-btn { display: none; }
+
+  /* LIST */
+  #list-section { flex: 1; padding: 0 0 60px; }
+  .street-header { padding: 7px 14px 4px; font-size: 10px; font-family: 'Space Mono', monospace; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); background: var(--stripe); border-top: 1px solid rgba(0,0,0,0.07); border-bottom: 1px solid rgba(0,0,0,0.04); display: flex; align-items: center; gap: 8px; }
+  .street-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .stop-row { display: flex; align-items: center; padding: 9px 14px 9px 10px; border-bottom: 1px solid rgba(0,0,0,0.05); transition: background 0.12s; gap: 10px; user-select: none; }
+  .stop-row.is-next { background: rgba(230,51,41,0.06); border-left: 3px solid var(--accent); }
+  .stop-row.is-done { background: var(--done-bg); opacity: 0.6; }
+  .stop-seq { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--muted); width: 24px; flex-shrink: 0; text-align: right; }
+  /* Circle is its own tap target – toggles done independently */
+  .stop-circle {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 2px solid var(--muted);
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; font-size: 16px; color: transparent;
+    transition: all 0.18s; cursor: pointer;
+    /* larger invisible hit area */
+    position: relative;
+  }
+  .stop-circle::after {
+    content: ''; position: absolute; inset: -8px; border-radius: 50%;
+  }
+  .stop-circle:active { transform: scale(0.88); }
+  .stop-row.is-done .stop-circle { background: var(--done-text); border-color: var(--done-text); color: white; }
+  .stop-row.is-next .stop-circle { border-color: var(--accent); }
+  /* Row body (house + street) is a separate tap zone – navigates to stop */
+  .stop-body { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; cursor: pointer; padding: 2px 0; }
+  .stop-house { font-family: 'Space Mono', monospace; font-size: 20px; font-weight: 700; color: var(--ink); flex-shrink: 0; min-width: 70px; }
+  .stop-row.is-done .stop-house { color: var(--done-text); text-decoration: line-through; }
+  .stop-row.is-next .stop-house { color: var(--accent); }
+  .stop-street-label { font-size: 14px; font-weight: 600; color: var(--muted); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stop-row.is-done .stop-street-label { color: var(--done-text); }
+
+  /* BOTTOM BAR */
+  #saveload-bar { display: flex; border-top: 1px solid rgba(0,0,0,0.1); background: var(--ink); position: fixed; bottom: 0; left: 0; right: 0; z-index: 900; }
+  .sl-btn { flex: 1; padding: 13px 6px; border: none; cursor: pointer; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: #9bb8d4; background: transparent; border-right: 1px solid rgba(255,255,255,0.08); transition: background 0.15s; }
+  .sl-btn:last-child { border-right: none; }
+  .sl-btn:active { background: rgba(255,255,255,0.08); }
+  .sl-btn.danger { color: #e88; }
+
+  /* MODAL */
+  .modal-overlay { display: none; position: fixed; inset: 0; z-index: 2000; background: rgba(0,0,0,0.7); align-items: flex-end; justify-content: center; }
+  .modal-overlay.show { display: flex; }
+  .modal-box { background: var(--paper); width: 100%; max-width: 520px; border-radius: 14px 14px 0 0; padding: 20px 18px 36px; display: flex; flex-direction: column; gap: 12px; }
+  .modal-title { font-size: 20px; font-weight: 900; letter-spacing: -0.5px; }
+  .modal-sub { font-size: 12px; color: var(--muted); font-family: 'Space Mono', monospace; line-height: 1.5; }
+  textarea { width: 100%; height: 130px; padding: 10px; font-family: 'Space Mono', monospace; font-size: 11px; border: 1.5px solid rgba(0,0,0,0.15); border-radius: 6px; background: #fff; resize: none; color: var(--ink); }
+  .modal-btns { display: flex; gap: 8px; }
+  .mbtn { flex: 1; padding: 12px; border: none; border-radius: 6px; font-family: 'Barlow Condensed', sans-serif; font-size: 16px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; cursor: pointer; }
+  .mbtn-primary { background: var(--accent2); color: white; }
+  .mbtn-cancel { background: rgba(0,0,0,0.08); color: var(--ink); }
+  .mbtn-copy { background: var(--accent); color: white; }
+
+  /* DONE */
+  #done-overlay { display: none; position: fixed; inset: 0; z-index: 3000; background: var(--accent2); color: white; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px; }
+  #done-overlay.show { display: flex; }
+  #done-emoji { font-size: 72px; margin-bottom: 16px; }
+  #done-title { font-size: 52px; font-weight: 900; letter-spacing: -2px; line-height: 1; margin-bottom: 8px; }
+  #done-sub { font-family: 'Space Mono', monospace; font-size: 12px; color: #9bb8d4; margin-bottom: 28px; }
+  #restart-btn { padding: 12px 28px; background: var(--accent); color: white; border: none; font-family: 'Barlow Condensed', sans-serif; font-size: 18px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; cursor: pointer; border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<div id="sticky-bar">
+  <div id="topbar-label">
+    <span>📰 ROZVOZ NOVIN · ŠTĚNOVICE</span>
+    <span id="progress-text">0 / 116</span>
+  </div>
+  <div id="progress-bar-wrap"><div id="progress-bar-fill"></div></div>
+  <div id="next-stop-card">
+    <div id="stop-icon">📍</div>
+    <div id="next-info">
+      <div id="next-house">1</div>
+      <div id="next-street">Plzeňská</div>
+      <div id="next-smycka">SMYČKA 1 – SEVER</div>
+    </div>
+    <button id="check-btn" onclick="checkCurrent()">✓</button>
+  </div>
+</div>
+
+<div id="map-container">
+  <div id="map"></div>
+  <button id="map-toggle" onclick="toggleMap()">▲ SKRÝT MAPU</button>
+  <button id="locate-btn" onclick="locateMe()" title="Kde jsem?">📍</button>
+</div>
+
+<div id="list-section"></div>
+
+<div id="saveload-bar">
+  <button class="sl-btn" onclick="openSave()">💾 Uložit</button>
+  <button class="sl-btn" onclick="openLoad()">📂 Načíst</button>
+  <button class="sl-btn danger" onclick="confirmRestart()">↺ Reset</button>
+</div>
+
+<!-- SAVE MODAL -->
+<div class="modal-overlay" id="save-modal" onclick="closeModals(event)">
+  <div class="modal-box">
+    <div class="modal-title">💾 Uložit stav</div>
+    <div class="modal-sub">Zkopíruj JSON a ulož ho do poznámek. Příště ho vložíš přes "Načíst".</div>
+    <textarea id="save-ta" readonly></textarea>
+    <div class="modal-btns">
+      <button class="mbtn mbtn-copy" onclick="copyJson(event)">📋 Kopírovat</button>
+      <button class="mbtn mbtn-cancel" onclick="closeModals()">Zavřít</button>
+    </div>
+  </div>
+</div>
+
+<!-- LOAD MODAL -->
+<div class="modal-overlay" id="load-modal" onclick="closeModals(event)">
+  <div class="modal-box">
+    <div class="modal-title">📂 Načíst stav</div>
+    <div class="modal-sub">Vlož JSON z předchozího uložení a pokračuj kde jsi skončil.</div>
+    <textarea id="load-ta" placeholder='{"currentIdx":12,"done":[0,1,2,3]}'></textarea>
+    <div class="modal-btns">
+      <button class="mbtn mbtn-primary" onclick="loadJson()">▶ Načíst</button>
+      <button class="mbtn mbtn-cancel" onclick="closeModals()">Zrušit</button>
+    </div>
+  </div>
+</div>
+
+<div id="done-overlay">
+  <div id="done-emoji">🎉</div>
+  <div id="done-title">HOTOVO!</div>
+  <div id="done-sub">Všechny noviny doručeny · Štěnovice</div>
+  <button id="restart-btn" onclick="doRestart()">↺ Znovu od začátku</button>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════════
+// HARDCODED DATA – souřadnice získány geocodingem přes Nominatim + manuální opravy
+// Formát: [smyckaId, "ulice", "číslo", lat, lng]
+// ═══════════════════════════════════════════════════════════════════════════
+const SMYCKY = [
+  { id:1, label:"Smyčka 1 – Sever",      color:"#1a6eb5" },
+  { id:2, label:"Smyčka 2 – Centrum",    color:"#2a9d5c" },
+  { id:3, label:"Smyčka 3 – Jihozápad",  color:"#e63329" },
+  { id:4, label:"Smyčka 4 – Jihovýchod", color:"#e67e22" },
+];
+
+const RAW = [
+  // ── SMYČKA 1 – Sever ─────────────────────────────────────────────────────
+  [1,"Plzeňská",         "1",      49.6737149, 13.3983254],
+  [1,"Plzeňská",         "22",     49.6723421, 13.401662 ],
+  [1,"Plzeňská",         "177",    49.6726228, 13.4009621],
+  [1,"Losinská",         "14",     49.6717333, 13.4043343],
+  [1,"Losinská",         "18",     49.6713841, 13.4037029],
+  [1,"Losinská",         "76",     49.6716445, 13.4041129],
+  [1,"Losinská",         "96",     49.6715918, 13.4038716],
+  [1,"Losinská",         "203",    49.6720212, 13.4072144],
+  [1,"Losinská",         "215",    49.6720,    13.4075   ],
+  [1,"Losinská",         "339",    49.6723335, 13.406839 ],
+  [1,"Losinská",         "811",    49.6725,    13.4082   ],
+  [1,"Ke cvičišti",      "181",    49.6705856, 13.4069899],
+  [1,"Ke cvičišti",      "239",    49.6713734, 13.4059698],
+  [1,"K lomu",           "297",    49.6693912, 13.4068652],
+  // ── SMYČKA 2 – Centrum ───────────────────────────────────────────────────
+  [2,"Štěnovická",       "129",    49.6715489, 13.3996793],
+  [2,"Štěnovická",       "223",    49.6719554, 13.3998875],
+  [2,"Štěnovická",       "237",    49.6720714, 13.400072 ],
+  [2,"Štěnovická",       "345",    49.6719964, 13.4005448],
+  [2,"Štěnovická",       "813",    49.6718515, 13.4002987],
+  [2,"Štěnovické nám.", "140",    49.6706,    13.3998   ],
+  [2,"Selská",           "80",     49.6713396, 13.4003205],
+  [2,"Selská",           "98",     49.6711511, 13.3996878],
+  [2,"Selská",           "121",    49.6714203, 13.4004676],
+  [2,"Selská",           "807",    49.6711315, 13.4002012],
+  [2,"Příčná",           "176",    49.6711579, 13.4061221],
+  [2,"Spojová",          "21",     49.6720372, 13.4026916],
+  [2,"Farní",            "50",     49.6709039, 13.3962143],
+  [2,"Farní",            "346",    49.6705,    13.3975963],
+  [2,"Farní",            "347",    49.6705131, 13.3972674],
+  [2,"Farní",            "348",    49.6705271, 13.3970172],
+  [2,"Zahradní",         "362",    49.6700288, 13.3959087],
+  [2,"Zahradní",         "364",    49.6698111, 13.3958968],
+  [2,"Zahradní",         "368",    49.6698607, 13.3953996],
+  // ── SMYČKA 3 – Jihozápad ─────────────────────────────────────────────────
+  [3,"Čižická",          "24",     49.6711306, 13.4023237],
+  [3,"Čižická",          "26",     49.6709773, 13.4017219],
+  [3,"Čižická",          "55",     49.6708719, 13.4005277],
+  [3,"Čižická",          "59",     49.6711932, 13.4025264],
+  [3,"Čižická",          "63",     49.670861,  13.4014678],
+  [3,"Čižická",          "182",    49.670623,  13.4007889],
+  [3,"Čižická",          "258",    49.6683803, 13.3982782],
+  [3,"Čižická",          "276",    49.6681207, 13.3981326],
+  [3,"Čižická",          "279",    49.6683303, 13.3976152],
+  [3,"Čižická",          "515",    49.6694613, 13.4001826],
+  [3,"Čižická",          "516",    49.6695782, 13.3994155],
+  [3,"Jasanová",         "161",    49.6685,    13.396    ],
+  [3,"Jasanová",         "172",    49.6689289, 13.3979979],
+  [3,"Jasanová",         "173",    49.6690571, 13.3973005],
+  [3,"Jasanová",         "218",    49.6691872, 13.3981601],
+  [3,"Jasanová",         "298",    49.6685177, 13.39403  ],
+  [3,"Jasanová",         "307",    49.6669629, 13.395481 ],
+  [3,"Jasanová",         "325",    49.6683,    13.3955   ],
+  [3,"Jasanová",         "711",    49.668,     13.395    ],
+  [3,"Akátová",          "312",    49.6670493, 13.3946316],
+  [3,"Akátová",          "315",    49.6684126, 13.3953572],
+  [3,"Akátová",          "321",    49.6686049, 13.3953253],
+  [3,"Akátová",          "323",    49.6675018, 13.3955998],
+  [3,"Akátová",          "327",    49.6687995, 13.3948211],
+  [3,"Akátová",          "328",    49.6678448, 13.3948106],
+  [3,"Lipová",           "277",    49.6699279, 13.3966026],
+  [3,"Lipová",           "280",    49.6683834, 13.3968451],
+  [3,"Lipová",           "284",    49.6683818, 13.3964619],
+  [3,"Lipová",           "287",    49.6669745, 13.396395 ],
+  [3,"Lipová",           "349",    49.6701349, 13.3975253],
+  [3,"Lipová",           "433",    49.6695865, 13.3969906],
+  [3,"Lipová",           "434",    49.669579,  13.3971476],
+  [3,"Fialková",         "395",    49.6693353, 13.4048989],
+  [3,"Šeříková",         "383",    49.6697206, 13.4028808],
+  [3,"Šeříková",         "391",    49.6698323, 13.4047166],
+  [3,"Šeříková",         "400",    49.6695099, 13.403655 ],
+  [3,"Šeříková",         "401",    49.6694857, 13.4032693],
+  [3,"Jetelová",         "309",    49.6685545, 13.399442 ],
+  [3,"Jetelová",         "372",    49.668253,  13.3997161],
+  [3,"Jetelová",         "382",    49.6682958, 13.3991286],
+  [3,"Liliová",          "406",    49.6689257, 13.4039085],
+  [3,"Liliová",          "411",    49.6691404, 13.4028223],
+  [3,"Liliová",          "412",    49.6691744, 13.4027184],
+  [3,"Luční",            "444",    49.6680733, 13.3985345],
+  [3,"Luční",            "446",    49.6679977, 13.3989988],
+  [3,"Luční",            "517",    49.6677342, 13.3987917],
+  // ── SMYČKA 4 – Jihovýchod ────────────────────────────────────────────────
+  [4,"Polní",            "467",    49.6668389, 13.3991216],
+  [4,"Polní",            "567",    49.6669981, 13.4005183],
+  [4,"Třešňová",         "440",    49.6660409, 13.4019878],
+  [4,"Třešňová",         "478",    49.6673535, 13.4017127],
+  [4,"Třešňová",         "523",    49.6683223, 13.4017822],
+  [4,"Třešňová",         "531",    49.6677391, 13.4017381],
+  [4,"Třešňová",         "533",    49.6664919, 13.4014259],
+  [4,"Třešňová",         "614",    49.665227,  13.4016776],
+  [4,"Třešňová",         "683",    49.665,     13.4015   ],
+  [4,"Třešňová",         "689",    49.6648,    13.4018   ],
+  [4,"Třešňová",         "695",    49.6646,    13.402    ],
+  [4,"Třešňová",         "697",    49.6644,    13.4022   ],
+  [4,"Třešňová",         "704",    49.6642,    13.4025   ],
+  [4,"Třešňová",         "706",    49.6629366, 13.3996016],
+  [4,"Jedlová",          "380",    49.666,     13.402    ],
+  [4,"Jedlová",          "547",    49.6658,    13.4022   ],
+  [4,"Ve višňovce",      "474",    49.666,     13.403    ],
+  [4,"Ve višňovce",      "479",    49.66913,   13.408133 ],
+  [4,"Ve statku",        "459",    49.6743144, 13.3989946],
+  [4,"Jezerní",          "575",    49.6656007, 13.4003794],
+  [4,"Habrová",          "249",    49.6690151, 13.4001667],
+  [4,"Mechová",          "318",    49.6698478, 13.400517 ],
+  [4,"Modřínová",        "324",    49.6695,    13.4032   ],
+  [4,"Konvalinková",     "653",    49.664405,  13.3954417],
+  [4,"Konvalinková",     "737",    49.6639897, 13.4040849],
+  [4,"Vřesová",          "17",     49.67,      13.401    ],
+  [4,"Žulová",           "87",     49.673534,  13.4056667],
+  [4,"Krátká",           "135",    49.6714014, 13.3989015],
+  [4,"Pod Bažantnicí",   "656",    49.6644081, 13.4037005],
+  [4,"Pod Malincem",     "765",    49.672,     13.406    ],
+  [4,"Pod Malincem",     "768",    49.6722,    13.4063   ],
+  [4,"Skalní",           "744",    49.669403,  13.4078081],
+  [4,"Buková",           "300",    49.6690869, 13.4007962],
+  [4,"Buková",           "301",    49.6692233, 13.4008423],
+  [4,"Buková",           "302",    49.6694182, 13.4008598],
+  [4,"Buková",           "303",    49.6695918, 13.4009726],
+  [4,"Buková",           "571",    49.6692796, 13.4013932],
+];
+
+// Build stop objects
+const allStops = RAW.map(([sid, street, house, lat, lng], i) => {
+  const sm = SMYCKY.find(s => s.id === sid);
+  return { idx: i, smyckaId: sid, smyckaLabel: sm.label, smyckaColor: sm.color,
+           street, house, lat, lng, done: false };
+});
+
+const TOTAL = allStops.length;
+let currentIdx = 0;
+let mapCollapsed = false;
+let map, markers = [], routeLine = null;
+
+// ── MAP ────────────────────────────────────────────────────────────────────
+function initMap() {
+  if (!window.L) return;
+  map = L.map('map', { zoomControl: true }).setView([49.6700, 13.4010], 15);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap', maxZoom: 19
+  }).addTo(map);
+
+  // Route polyline
+  const latlngs = allStops.map(s => [s.lat, s.lng]);
+  routeLine = L.polyline(latlngs, { color:'#1a3a5c', weight:2.5, opacity:0.45, dashArray:'5,8' }).addTo(map);
+
+  // Markers
+  allStops.forEach((stop, i) => {
+    const icon = L.divIcon({
+      className: '',
+      html: `<div id="mm-${i}" style="
+        width:20px;height:20px;border-radius:50%;
+        background:${stop.smyckaColor};color:white;
+        display:flex;align-items:center;justify-content:center;
+        font-size:7px;font-weight:700;font-family:monospace;
+        border:2px solid white;box-shadow:0 1px 5px rgba(0,0,0,0.4);
+        cursor:pointer;transition:transform 0.2s,opacity 0.2s,background 0.3s;
+      ">${i+1}</div>`,
+      iconSize:[20,20], iconAnchor:[10,10]
+    });
+    const m = L.marker([stop.lat, stop.lng], { icon }).addTo(map);
+    m.bindPopup(`<b>${stop.street} ${stop.house}</b><br><small style="color:#888">${stop.smyckaLabel}</small>`);
+    markers.push(m);
+  });
+
+  refreshMarkers();
+}
+
+function refreshMarkers() {
+  if (!window.L || !map) return;
+  allStops.forEach((stop, i) => {
+    const el = document.getElementById(`mm-${i}`);
+    if (!el) return;
+    if (stop.done) {
+      el.style.background = '#4a7c59';
+      el.style.opacity = '0.3';
+      el.style.transform = 'scale(1)';
+    } else if (i === currentIdx) {
+      el.style.background = '#0d0d0d';
+      el.style.opacity = '1';
+      el.style.transform = 'scale(1.9)';
+    } else {
+      el.style.background = stop.smyckaColor;
+      el.style.opacity = '1';
+      el.style.transform = 'scale(1)';
+    }
+  });
+  if (currentIdx < TOTAL && map) {
+    map.panTo([allStops[currentIdx].lat, allStops[currentIdx].lng], { animate:true, duration:0.5 });
+  }
+}
+
+function toggleMap() {
+  mapCollapsed = !mapCollapsed;
+  document.getElementById('map-container').classList.toggle('collapsed', mapCollapsed);
+  document.getElementById('map-toggle').textContent = mapCollapsed ? '▼ ZOBRAZIT MAPU' : '▲ SKRÝT MAPU';
+  if (!mapCollapsed && map) setTimeout(() => map.invalidateSize(), 310);
+}
+
+// ── GEOLOCATION ────────────────────────────────────────────────────────────
+let geoWatchId = null;
+let geoMarker = null;
+let geoCircle = null;
+let geoTracking = false;
+
+function locateMe() {
+  if (!window.L || !map) return;
+  if (!navigator.geolocation) { alert('GPS není dostupné v tomto prohlížeči.'); return; }
+
+  const btn = document.getElementById('locate-btn');
+
+  if (geoTracking) {
+    // Turn off tracking
+    if (geoWatchId !== null) { navigator.geolocation.clearWatch(geoWatchId); geoWatchId = null; }
+    if (geoMarker) { map.removeLayer(geoMarker); geoMarker = null; }
+    if (geoCircle) { map.removeLayer(geoCircle); geoCircle = null; }
+    geoTracking = false;
+    btn.classList.remove('tracking');
+    btn.textContent = '📍';
+    return;
+  }
+
+  // Start tracking
+  geoTracking = true;
+  btn.classList.add('tracking');
+  btn.textContent = '🔵';
+
+  function onPos(pos) {
+    const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+
+    // Blue dot marker
+    const dotIcon = L.divIcon({
+      className: '',
+      html: `<div style="
+        width:16px;height:16px;border-radius:50%;
+        background:#1a6eb5;border:3px solid white;
+        box-shadow:0 0 0 2px rgba(26,110,181,0.4),0 2px 6px rgba(0,0,0,0.3);
+      "></div>`,
+      iconSize: [16,16], iconAnchor: [8,8]
+    });
+
+    if (!geoMarker) {
+      geoMarker = L.marker([lat, lng], { icon: dotIcon, zIndexOffset: 500 }).addTo(map);
+      geoCircle = L.circle([lat, lng], {
+        radius: accuracy, color: '#1a6eb5', fillColor: '#1a6eb5',
+        fillOpacity: 0.08, weight: 1, opacity: 0.3
+      }).addTo(map);
+      map.setView([lat, lng], Math.max(map.getZoom(), 16), { animate: true });
+    } else {
+      geoMarker.setLatLng([lat, lng]);
+      geoCircle.setLatLng([lat, lng]).setRadius(accuracy);
+      map.panTo([lat, lng], { animate: true, duration: 0.4 });
+    }
+  }
+
+  function onErr(err) {
+    geoTracking = false;
+    btn.classList.remove('tracking');
+    btn.textContent = '📍';
+    if (err.code === 1) alert('Přístup k poloze byl zamítnut. Povolte GPS v nastavení prohlížeče.');
+    else alert('GPS polohu se nepodařilo získat.');
+  }
+
+  navigator.geolocation.getCurrentPosition(onPos, onErr, { enableHighAccuracy: true, timeout: 10000 });
+  geoWatchId = navigator.geolocation.watchPosition(onPos, onErr, {
+    enableHighAccuracy: true, maximumAge: 3000, timeout: 10000
+  });
+}
+
+// ── RENDER ─────────────────────────────────────────────────────────────────
+function renderList() {
+  const sec = document.getElementById('list-section');
+  sec.innerHTML = '';
+  let lastStreet = null;
+
+  allStops.forEach((stop, i) => {
+    if (stop.street !== lastStreet) {
+      lastStreet = stop.street;
+      const hdr = document.createElement('div');
+      hdr.className = 'street-header';
+      hdr.innerHTML = `<div class="street-dot" style="background:${stop.smyckaColor}"></div>${stop.street}`;
+      sec.appendChild(hdr);
+    }
+    const row = document.createElement('div');
+    row.className = 'stop-row' + (stop.done ? ' is-done' : '') + (i === currentIdx ? ' is-next' : '');
+    row.id = `row-${i}`;
+    // Circle = toggle done/undone independently
+    // Body (house+street) = jump to this stop as current
+    row.innerHTML = `
+      <span class="stop-seq">${i+1}</span>
+      <div class="stop-circle" data-idx="${i}">${stop.done ? '✓' : ''}</div>
+      <div class="stop-body" data-idx="${i}">
+        <div class="stop-house">${stop.house}</div>
+        <div class="stop-street-label">${stop.street}</div>
+      </div>
+    `;
+    row.querySelector('.stop-circle').addEventListener('click', e => { e.stopPropagation(); toggleDone(i); });
+    row.querySelector('.stop-body').addEventListener('click', e => { e.stopPropagation(); jumpTo(i); });
+    sec.appendChild(row);
+  });
+}
+
+function updateTopBar() {
+  const done = allStops.filter(s => s.done).length;
+  document.getElementById('progress-text').textContent = `${done} / ${TOTAL}`;
+  document.getElementById('progress-bar-fill').style.width = `${(done/TOTAL)*100}%`;
+
+  const btn = document.getElementById('check-btn');
+  if (currentIdx >= TOTAL) {
+    document.getElementById('next-house').textContent = '🏁';
+    document.getElementById('next-street').textContent = 'Všechny noviny doručeny!';
+    document.getElementById('next-smycka').textContent = '';
+    document.getElementById('stop-icon').textContent = '🏁';
+    btn.textContent = '★'; btn.classList.add('done-all');
+    return;
+  }
+  btn.classList.remove('done-all'); btn.textContent = '✓';
+  const s = allStops[currentIdx];
+  document.getElementById('next-house').textContent = s.house;
+  document.getElementById('next-street').textContent = s.street;
+  document.getElementById('next-smycka').textContent = s.smyckaLabel.toUpperCase();
+  document.getElementById('stop-icon').textContent = '📍';
+}
+
+// ── ACTIONS ────────────────────────────────────────────────────────────────
+function checkCurrent() {
+  if (currentIdx >= TOTAL) { document.getElementById('done-overlay').classList.add('show'); return; }
+  allStops[currentIdx].done = true;
+  currentIdx++;
+  while (currentIdx < TOTAL && allStops[currentIdx].done) currentIdx++;
+  updateTopBar(); renderList(); refreshMarkers();
+  if (currentIdx >= TOTAL) {
+    setTimeout(() => document.getElementById('done-overlay').classList.add('show'), 500);
+  } else {
+    setTimeout(() => { const r = document.getElementById(`row-${currentIdx}`); if (r) r.scrollIntoView({ behavior:'smooth', block:'center' }); }, 80);
+  }
+}
+
+// Toggle done state directly from list (pre-check or un-check any stop)
+function toggleDone(i) {
+  allStops[i].done = !allStops[i].done;
+  // If we just un-checked something at or before currentIdx, rewind currentIdx
+  if (!allStops[i].done && i <= currentIdx) currentIdx = i;
+  // If we just checked the current stop, advance currentIdx to next undone
+  if (allStops[i].done && i === currentIdx) {
+    currentIdx++;
+    while (currentIdx < TOTAL && allStops[currentIdx].done) currentIdx++;
+  }
+  updateTopBar(); renderList(); refreshMarkers();
+  // Keep view stable – don't scroll on toggle
+}
+
+function jumpTo(i) {
+  // Tapping the body of an already-done row does nothing (it's done, circle handles toggle)
+  if (allStops[i].done) return;
+  currentIdx = i;
+  updateTopBar(); renderList(); refreshMarkers();
+  setTimeout(() => { const r = document.getElementById(`row-${i}`); if (r) r.scrollIntoView({ behavior:'smooth', block:'center' }); }, 80);
+}
+
+// ── SAVE / LOAD ────────────────────────────────────────────────────────────
+function getStateJson() {
+  const done = allStops.map((s,i) => s.done ? i : null).filter(x => x !== null);
+  return JSON.stringify({ currentIdx, done, ts: new Date().toLocaleString('cs-CZ') }, null, 2);
+}
+
+function applyState(obj) {
+  allStops.forEach(s => s.done = false);
+  (obj.done || []).forEach(i => { if (allStops[i]) allStops[i].done = true; });
+  currentIdx = typeof obj.currentIdx === 'number' ? obj.currentIdx : 0;
+  while (currentIdx < TOTAL && allStops[currentIdx] && allStops[currentIdx].done) currentIdx++;
+  updateTopBar(); renderList(); refreshMarkers();
+}
+
+function openSave() {
+  document.getElementById('save-ta').value = getStateJson();
+  document.getElementById('save-modal').classList.add('show');
+}
+
+function copyJson(evt) {
+  const ta = document.getElementById('save-ta');
+  ta.select(); ta.setSelectionRange(0, 99999);
+  try { navigator.clipboard.writeText(ta.value).catch(() => document.execCommand('copy')); }
+  catch(e) { document.execCommand('copy'); }
+  const btn = evt.currentTarget;
+  btn.textContent = '✓ Zkopírováno!';
+  setTimeout(() => btn.textContent = '📋 Kopírovat', 2000);
+}
+
+function openLoad() {
+  document.getElementById('load-ta').value = '';
+  document.getElementById('load-modal').classList.add('show');
+}
+
+function loadJson() {
+  try {
+    const obj = JSON.parse(document.getElementById('load-ta').value.trim());
+    if (!Array.isArray(obj.done)) throw new Error();
+    applyState(obj); closeModals();
+  } catch(e) { alert('Neplatný JSON – zkontroluj, že jsi zkopíroval celý text uložení.'); }
+}
+
+function closeModals(e) {
+  if (e && e.target !== e.currentTarget) return;
+  document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('show'));
+}
+
+function confirmRestart() {
+  if (confirm('Resetovat celý průběh na začátek?')) doRestart();
+}
+
+function doRestart() {
+  allStops.forEach(s => s.done = false);
+  currentIdx = 0;
+  document.getElementById('done-overlay').classList.remove('show');
+  updateTopBar(); renderList(); refreshMarkers();
+}
+
+// ── PWA SERVICE WORKER ─────────────────────────────────────────────────────
+if ('serviceWorker' in navigator) {
+  const swCode = `
+const CACHE = 'noviny-v1';
+const ASSETS = [
+  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
+];
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS).catch(()=>{})));
+  self.skipWaiting();
+});
+self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
+self.addEventListener('fetch', e => {
+  e.respondWith(
+    caches.match(e.request).then(r => r || fetch(e.request).then(res => {
+      caches.open(CACHE).then(c => c.put(e.request, res.clone()));
+      return res;
+    }).catch(() => caches.match(e.request)))
+  );
+});`;
+  try {
+    const blob = new Blob([swCode], { type: 'application/javascript' });
+    navigator.serviceWorker.register(URL.createObjectURL(blob), { scope: './' }).catch(()=>{});
+  } catch(e) {}
+}
+
+// ── INSTALL BANNER ─────────────────────────────────────────────────────────
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  const label = document.getElementById('topbar-label');
+  if (!label || label.querySelector('#install-btn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'install-btn';
+  btn.textContent = '⬇ Nainstalovat';
+  btn.style.cssText = 'background:var(--accent);color:white;border:none;padding:3px 8px;border-radius:3px;font-family:monospace;font-size:10px;cursor:pointer;letter-spacing:1px;flex-shrink:0;';
+  btn.onclick = () => {
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.then(() => { btn.remove(); deferredPrompt = null; });
+  };
+  label.appendChild(btn);
+});
+
+// ── BOOT ───────────────────────────────────────────────────────────────────
+function initApp() {
+  initMap();
+  updateTopBar();
+  renderList();
+}
+
+function loadLeaflet(cb) {
+  if (window.L) { cb(); return; }
+  const s = document.createElement('script');
+  s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+  s.onload = cb;
+  s.onerror = () => {
+    document.getElementById('map').innerHTML =
+      '<div style="height:100%;display:flex;align-items:center;justify-content:center;font-family:monospace;font-size:12px;color:#888;background:#eee">Mapa není dostupná (offline / sandbox)</div>';
+    window.L = null;
+    cb();
+  };
+  document.head.appendChild(s);
+}
+
+window.addEventListener('load', () => loadLeaflet(initApp));
+</script>
+</body>
+</html>
